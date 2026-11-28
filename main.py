@@ -521,10 +521,10 @@ async def ranking_semanal(i:discord.Interaction):
     monday=today.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=today.weekday())
     next_monday=monday+timedelta(days=7)
     with db() as c:
-        views=c.execute("SELECT user_id,account,SUM(views) total FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
-        likes=c.execute("SELECT user_id,account,SUM(likes) total FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
+        views=c.execute("SELECT user_id,account,SUM(views) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
+        likes=c.execute("SELECT user_id,account,SUM(likes) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
     def lines(rows):
-        return "\n".join(f"**{n}.** <@{r['user_id']}> — **{r['total']:,}** ({r['account']})" for n,r in enumerate(rows,1)) or "Ainda não há vídeos aprovados nesta semana."
+        return "\n".join(f"**{n}.** <@{r['user_id']}> — **{r['total']:,}** • 🎬 **{r['videos']} vídeo(s)** ({r['account']})" for n,r in enumerate(rows,1)) or "Ainda não há vídeos aprovados nesta semana."
     layout=discord.ui.LayoutView(timeout=None)
     layout.add_item(discord.ui.Container(
         discord.ui.TextDisplay(f"# 🏆 RANKING SEMANAL • VÍDEOS\n-# Semana iniciada em {monday.strftime('%d/%m/%Y')} (UTC)"),
