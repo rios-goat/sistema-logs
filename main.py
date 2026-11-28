@@ -461,11 +461,15 @@ async def publicar_ranking_semanal():
     canal=bot.get_channel(RANKING_CHANNEL_ID)
     if canal is None:
         canal=await bot.fetch_channel(RANKING_CHANNEL_ID)
-    def montar(titulo,campo):
-        ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)
-        if not ordenados:
-            return [f"**{titulo}**\\nNenhum vídeo aprovado nesta semana."]
-        linhas=[f"**{n}.** <@{r['user_id']}> — **{r[campo]:,}** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(ordenados,1)]
+    nomes={}
+    for r in rows:
+        try:
+            membro=await canal.guild.fetch_member(r["user_id"])
+            nomes[r["user_id"]]=discord.utils.escape_markdown(membro.display_name)
+        except (discord.NotFound,discord.Forbidden,discord.HTTPException,AttributeError):
+            nomes[r["user_id"]]=f"Usuário {r['user_id']}"
+    def paginar(titulo,linhas):
+        if not linhas: return [f"**{titulo}**\\nNenhum vídeo aprovado nesta semana."]
         paginas=[]; atual=f"**{titulo}**\\n"
         for linha in linhas:
             if len(atual)+len(linha)+1>3900:
@@ -473,11 +477,16 @@ async def publicar_ranking_semanal():
             atual+=linha+"\\n"
         if atual.strip(): paginas.append(atual)
         return paginas
+    def montar(titulo,campo):
+        ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)
+        linhas=[f"**{n}.** **{nomes[r['user_id']]}** — **{r[campo]:,}** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(ordenados,1)]
+        return paginar(titulo,linhas)
     geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)
+    linhas_geral=[f"**{n}.** **{nomes[r['user_id']]}** — **{r['views']:,} views** • **{r['likes']:,} curtidas** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(geral,1)]
     blocos=[
         montar("👁️ RANKING DE VISUALIZAÇÕES","views"),
         montar("❤️ RANKING DE CURTIDAS","likes"),
-        ["**🏆 RANKING GERAL COMEX**\\n"+"\\n".join(f"**{n}.** <@{r['user_id']}> — **{r['views']:,} views** • **{r['likes']:,} curtidas** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(geral,1))[:3900] if geral else "**🏆 RANKING GERAL COMEX**\\nNenhum vídeo aprovado nesta semana."]
+        paginar("🏆 RANKING GERAL COMEX",linhas_geral)
     ]
     for grupo in blocos:
         for pagina in grupo:
