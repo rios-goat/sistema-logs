@@ -1,9 +1,10 @@
 import os, json, hashlib, logging, sqlite3
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 TOKEN=os.getenv("DISCORD_TOKEN")
 DB_PATH=os.getenv("DB_PATH","data/logs.db")
@@ -24,6 +25,7 @@ def init_db():
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS weekly_rankings_sent(week_start TEXT PRIMARY KEY,sent_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,balance INTEGER NOT NULL CHECK(balance>=0),updated TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS registrations(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,roblox TEXT NOT NULL,account TEXT NOT NULL,views INTEGER NOT NULL,likes INTEGER NOT NULL,followers INTEGER NOT NULL,logs INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'PENDENTE',proof_url TEXT,proof_hash TEXT,proof_type TEXT,flags TEXT NOT NULL DEFAULT '[]',reviewer INTEGER,reason TEXT,created TEXT NOT NULL,reviewed TEXT);
         CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,kind TEXT NOT NULL,reason TEXT NOT NULL,actor INTEGER NOT NULL,registration_id INTEGER,created TEXT NOT NULL);
@@ -436,6 +438,55 @@ class TransferView(discord.ui.LayoutView):
             c.execute(f"UPDATE log_transfers SET {col}=1 WHERE id=?",(tid,))
         await i.response.edit_message(view=TransferView(tid))
 
+RANKING_CHANNEL_ID=1562168419057401856
+SAO_PAULO=ZoneInfo("America/Sao_Paulo")
+
+async def publicar_ranking_semanal():
+    agora=datetime.now(SAO_PAULO)
+    inicio_semana=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+    fim_semana=inicio_semana+timedelta(days=7)
+    semana_anterior=inicio_semana-timedelta(days=7)
+    inicio_utc=semana_anterior.astimezone(timezone.utc).isoformat(timespec="seconds")
+    fim_utc=inicio_semana.astimezone(timezone.utc).isoformat(timespec="seconds")
+    chave=semana_anterior.date().isoformat()
+    with db() as c:
+        if c.execute("SELECT 1 FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone():
+            return False
+        rows=c.execute("""
+            SELECT user_id,SUM(views) views,SUM(likes) likes,COUNT(*) videos
+            FROM registrations
+            WHERE status='APROVADO' AND created>=? AND created<?
+            GROUP BY user_id
+        """,(inicio_utc,fim_utc)).fetchall()
+    canal=bot.get_channel(RANKING_CHANNEL_ID)
+    if canal is None:
+        canal=await bot.fetch_channel(RANKING_CHANNEL_ID)
+    def montar(titulo,campo):
+        ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)
+        if not ordenados:
+            return [f"**{titulo}**\\nNenhum vídeo aprovado nesta semana."]
+        linhas=[f"**{n}.** <@{r['user_id']}> — **{r[campo]:,}** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(ordenados,1)]
+        paginas=[]; atual=f"**{titulo}**\\n"
+        for linha in linhas:
+            if len(atual)+len(linha)+1>3900:
+                paginas.append(atual); atual=f"**{titulo} (continuação)**\\n"
+            atual+=linha+"\\n"
+        if atual.strip(): paginas.append(atual)
+        return paginas
+    geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)
+    blocos=[
+        montar("👁️ RANKING DE VISUALIZAÇÕES","views"),
+        montar("❤️ RANKING DE CURTIDAS","likes"),
+        ["**🏆 RANKING GERAL COMEX**\\n"+"\\n".join(f"**{n}.** <@{r['user_id']}> — **{r['views']:,} views** • **{r['likes']:,} curtidas** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(geral,1))[:3900] if geral else "**🏆 RANKING GERAL COMEX**\\nNenhum vídeo aprovado nesta semana."]
+    ]
+    for grupo in blocos:
+        for pagina in grupo:
+            await canal.send(pagina,allowed_mentions=discord.AllowedMentions.none())
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO weekly_rankings_sent(week_start,sent_at) VALUES(?,?)",(chave,now()))
+    log.info("Ranking semanal publicado no canal %s referente à semana %s.",RANKING_CHANNEL_ID,chave)
+    return True
+
 class Bot(commands.Bot):
     async def setup_hook(self):
         init_db()
@@ -464,7 +515,27 @@ class Bot(commands.Bot):
 intents=discord.Intents.default()
 bot=Bot(command_prefix="!",intents=intents)
 @bot.event
-async def on_ready(): log.info("Conectado como %s",bot.user)
+async def on_ready():
+    log.info("Conectado como %s",bot.user)
+    try:
+        await publicar_ranking_semanal()
+    except Exception:
+        log.exception("Falha ao publicar o ranking semanal automático")
+
+@tasks.loop(minutes=5)
+async def verificar_ranking_semanal():
+    agora=datetime.now(SAO_PAULO)
+    if agora.weekday()==0:
+        try:
+            await publicar_ranking_semanal()
+        except Exception:
+            log.exception("Falha ao publicar o ranking semanal automático")
+
+@verificar_ranking_semanal.before_loop
+async def antes_de_verificar_ranking():
+    await bot.wait_until_ready()
+
+verificar_ranking_semanal.start()
 
 @bot.tree.command(name="atualizar_conta",description="Configura as regras de conversão de LOGS.")
 @admin()
