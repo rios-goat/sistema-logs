@@ -644,6 +644,31 @@ async def ranking_semanal(i:discord.Interaction):
         discord.ui.TextDisplay("-# ATENÇÃO: só contam registros feitos nesta semana (segunda a domingo). A regra vale para vídeos, LIVES e demais atividades; registros de semanas anteriores não entram nesta contagem."),
         accent_colour=0x9167FF))
     await i.response.send_message(view=layout)
+@bot.tree.command(name="conferir_meus_registros",description="Confere os registros usados no seu ranking semanal.")
+async def conferir_meus_registros(i:discord.Interaction):
+    if i.user.id != LOGS_STAFF_USER_ID:
+        return await i.response.send_message("Comando reservado ao proprietário do bot.",ephemeral=True)
+    agora=datetime.now(SAO_PAULO)
+    inicio=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+    if agora.weekday()==0:
+        inicio-=timedelta(days=7)
+    fim=inicio+timedelta(days=7)
+    ini_utc=inicio.astimezone(timezone.utc).isoformat(timespec="seconds")
+    fim_utc=fim.astimezone(timezone.utc).isoformat(timespec="seconds")
+    with db() as c:
+        rows=c.execute("SELECT id,account,views,likes,status,created FROM registrations WHERE user_id=? AND created>=? AND created<? ORDER BY created",(i.user.id,ini_utc,fim_utc)).fetchall()
+    if not rows:
+        return await i.response.send_message(f"Não encontrei registros seus no período {inicio:%d/%m/%Y} a {(fim-timedelta(days=1)):%d/%m/%Y}.",ephemeral=True)
+    lines=[]
+    total_views=total_likes=aprovados=0
+    for r in rows:
+        lines.append(f"#{r['id']} • {r['account']} • {r['views']:,} views • {r['likes']:,} curtidas • {r['status']}")
+        if r["status"]=="APROVADO":
+            total_views+=r["views"]; total_likes+=r["likes"]; aprovados+=1
+    body="\\n".join(lines)
+    if len(body)>1700: body=body[:1700]+"\\n... (lista resumida)"
+    await i.response.send_message(f"**Seus registros da semana ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\\n{body}\\n\\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",ephemeral=True)
+
 @bot.tree.command(name="registrar_logs",description="Envia números e comprovante para análise.")
 async def registrar_logs(i:discord.Interaction,roblox_nick:app_commands.Range[str,1,80],conta_social:app_commands.Range[str,1,150],curtidas:app_commands.Range[int,0,100000000],seguidores:app_commands.Range[int,0,100000000],views:app_commands.Range[int,0,100000000]=0,comprovante:discord.Attachment=None,link_comprovante:str=None,foto2:discord.Attachment=None,foto3:discord.Attachment=None,foto4:discord.Attachment=None,foto5:discord.Attachment=None,foto6:discord.Attachment=None,foto7:discord.Attachment=None,foto8:discord.Attachment=None,foto9:discord.Attachment=None,foto10:discord.Attachment=None):
     photos=[x for x in (comprovante,foto2,foto3,foto4,foto5,foto6,foto7,foto8,foto9,foto10) if x]
