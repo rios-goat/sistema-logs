@@ -122,7 +122,8 @@ def movement(c,uid,amount,kind,reason,actor,rid=None):
     return after
 def admin():
     async def check(i):
-        if not i.guild or not i.user.guild_permissions.administrator: raise app_commands.CheckFailure("Comando exclusivo para quem tem a permissão nativa Administrador.")
+        if not i.guild or (i.user.id != LOGS_STAFF_USER_ID and not i.user.guild_permissions.administrator):
+            raise app_commands.CheckFailure("Comando exclusivo para administradores ou para o proprietário autorizado do bot.")
         return True
     return app_commands.check(check)
 def logs_staff_member(member):
@@ -415,13 +416,13 @@ class TransferView(discord.ui.LayoutView):
                         if i.user.id!=t["receiver_id"]: return await i.response.send_message("Somente quem recebe pode confirmar.",ephemeral=True)
                         await self.accept(i,tid,"receiver")
                     elif b.custom_id.startswith("logs:transfer:approve:"):
-                        if not i.guild or not i.user.guild_permissions.administrator: return await i.response.send_message("Somente administradores podem aprovar.",ephemeral=True)
+                        if not i.guild or (i.user.id != LOGS_STAFF_USER_ID and not i.user.guild_permissions.administrator): return await i.response.send_message("Somente administradores ou o proprietário autorizado podem aprovar.",ephemeral=True)
                         ok,msg=finish_transfer(tid,i.user.id)
                         if ok: await audit(i.guild,f"✅ Transferência #{tid} aprovada por {i.user.mention}: {t['amount']} LOGS de <@{t['sender_id']}> para <@{t['receiver_id']}>.")
                         await i.response.send_message(msg,ephemeral=True)
                         await i.message.edit(view=TransferView(tid))
                     else:
-                        if not i.guild or not i.user.guild_permissions.administrator: return await i.response.send_message("Somente administradores podem reprovar.",ephemeral=True)
+                        if not i.guild or (i.user.id != LOGS_STAFF_USER_ID and not i.user.guild_permissions.administrator): return await i.response.send_message("Somente administradores ou o proprietário autorizado podem reprovar.",ephemeral=True)
                         with db() as c: c.execute("UPDATE log_transfers SET status='REPROVADA',reviewer_id=?,reviewed=? WHERE id=? AND status='PENDENTE'",(i.user.id,now(),tid))
                         await i.response.send_message("Transferência reprovada. Nenhum saldo foi alterado.",ephemeral=True)
                         await audit(i.guild,f"❌ Transferência #{tid} reprovada por {i.user.mention}.")
