@@ -469,12 +469,12 @@ async def publicar_ranking_semanal():
         except (discord.NotFound,discord.Forbidden,discord.HTTPException,AttributeError):
             nomes[r["user_id"]]=f"Usuário {r['user_id']}"
     def paginar(titulo,linhas):
-        if not linhas: return [f"**{titulo}**\\nNenhum vídeo aprovado nesta semana."]
-        paginas=[]; atual=f"**{titulo}**\\n"
+        if not linhas: return [f"**{titulo}**\nNenhum vídeo aprovado nesta semana."]
+        paginas=[]; atual=f"**{titulo}**\n"
         for linha in linhas:
             if len(atual)+len(linha)+1>3900:
-                paginas.append(atual); atual=f"**{titulo} (continuação)**\\n"
-            atual+=linha+"\\n"
+                paginas.append(atual); atual=f"**{titulo} (continuação)**\n"
+            atual+=linha+"\n"
         if atual.strip(): paginas.append(atual)
         return paginas
     def montar(titulo,campo):
