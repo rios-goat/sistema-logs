@@ -683,6 +683,33 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
         ephemeral=True
     )
 
+@bot.tree.command(name="listar_registros_legados",description="Lista cadastros antigos ainda não classificados como COMEx.")
+async def listar_registros_legados(i:discord.Interaction):
+    if i.user.id != LOGS_STAFF_USER_ID:
+        return await i.response.send_message("Comando reservado ao proprietário do bot.",ephemeral=True)
+    with db() as c:
+        rows=c.execute("SELECT id,user_id,roblox,account,views,likes,status,created FROM registrations WHERE guild_id=0 ORDER BY id DESC LIMIT 25").fetchall()
+    if not rows:
+        return await i.response.send_message("Não há registros antigos sem servidor associado.",ephemeral=True)
+    lines=[]
+    for r in rows:
+        lines.append(f"**#{r['id']}** • ID Discord: `{r['user_id']}` • {r['roblox']} / {r['account']} • 👁️ {r['views']:,} • ❤️ {r['likes']:,} • {r['status']}")
+    await i.response.send_message("**Cadastros antigos sem servidor (últimos 25):**\\n"+ "\\n".join(lines)+"\\n\\nUse `/incluir_registros_comex` somente com os IDs que forem cadastros reais da COMEx. Testes devem ficar de fora.",ephemeral=True)
+
+@bot.tree.command(name="incluir_registros_comex",description="Classifica cadastros antigos selecionados como registros da COMEx.")
+async def incluir_registros_comex(i:discord.Interaction,ids:str):
+    if i.user.id != LOGS_STAFF_USER_ID:
+        return await i.response.send_message("Comando reservado ao proprietário do bot.",ephemeral=True)
+    partes=[p.strip().lstrip("#") for p in ids.replace(";",",").split(",") if p.strip()]
+    if not partes or len(partes)>25 or any(not p.isdigit() for p in partes):
+        return await i.response.send_message("Informe até 25 IDs numéricos de cadastro, separados por vírgula. Ex.: 21,22,24",ephemeral=True)
+    cadastro_ids=[int(p) for p in partes]
+    with db() as c:
+        placeholders=",".join("?" for _ in cadastro_ids)
+        cur=c.execute(f"UPDATE registrations SET guild_id=? WHERE id IN ({placeholders}) AND guild_id=0",(1554264275684565103,*cadastro_ids))
+        alterados=cur.rowcount
+    await i.response.send_message(f"✅ {alterados} cadastro(s) antigo(s) associado(s) à COMEx. Nenhum número ou saldo foi alterado. Teste o ranking com `/publicar_ranking`.",ephemeral=True)
+
 @bot.tree.command(name="registrar_logs",description="Envia números e comprovante para análise.")
 async def registrar_logs(i:discord.Interaction,roblox_nick:app_commands.Range[str,1,80],conta_social:app_commands.Range[str,1,150],curtidas:app_commands.Range[int,0,100000000],seguidores:app_commands.Range[int,0,100000000],views:app_commands.Range[int,0,100000000]=0,comprovante:discord.Attachment=None,link_comprovante:str=None,foto2:discord.Attachment=None,foto3:discord.Attachment=None,foto4:discord.Attachment=None,foto5:discord.Attachment=None,foto6:discord.Attachment=None,foto7:discord.Attachment=None,foto8:discord.Attachment=None,foto9:discord.Attachment=None,foto10:discord.Attachment=None):
     photos=[x for x in (comprovante,foto2,foto3,foto4,foto5,foto6,foto7,foto8,foto9,foto10) if x]
