@@ -441,7 +441,7 @@ class TransferView(discord.ui.LayoutView):
 RANKING_CHANNEL_ID=1562168419057401856
 SAO_PAULO=ZoneInfo("America/Sao_Paulo")
 
-async def publicar_ranking_semanal():
+async def publicar_ranking_semanal(forcar=False):
     agora=datetime.now(SAO_PAULO)
     inicio_semana=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
     fim_semana=inicio_semana+timedelta(days=7)
@@ -450,7 +450,7 @@ async def publicar_ranking_semanal():
     fim_utc=inicio_semana.astimezone(timezone.utc).isoformat(timespec="seconds")
     chave=semana_anterior.date().isoformat()
     with db() as c:
-        if c.execute("SELECT 1 FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone():
+        if not forcar and c.execute("SELECT 1 FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone():
             return False
         rows=c.execute("""
             SELECT user_id,SUM(views) views,SUM(likes) likes,COUNT(*) videos
@@ -594,6 +594,17 @@ async def registrar_logs_live(i:discord.Interaction,nickroblox:app_commands.Rang
     await post_live_review(rid)
     await post_registration_notice(i.guild,"live",rid)
     await audit(i.guild,f"🔴 Novo cadastro LIVE #{rid} enviado por {i.user.mention} com {len(photos)} foto(s).")
+
+@bot.tree.command(name="publicar_ranking",description="Publica novamente o ranking semanal no canal oficial.")
+@admin()
+async def publicar_ranking(i:discord.Interaction):
+    await i.response.defer(ephemeral=True)
+    try:
+        await publicar_ranking_semanal(forcar=True)
+        await i.followup.send(f"✅ Ranking semanal publicado no canal <#{RANKING_CHANNEL_ID}>.",ephemeral=True)
+    except Exception:
+        log.exception("Falha ao publicar ranking manualmente")
+        await i.followup.send("❌ Não consegui publicar o ranking. Confira os logs do bot.",ephemeral=True)
 
 @bot.tree.command(name="ranking_semanal",description="Top 3 semanal de views e curtidas dos vídeos aprovados.")
 async def ranking_semanal(i:discord.Interaction):
