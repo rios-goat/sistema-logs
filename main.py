@@ -445,10 +445,17 @@ SAO_PAULO=ZoneInfo("America/Sao_Paulo")
 async def publicar_ranking_semanal(forcar=False):
     agora=datetime.now(SAO_PAULO)
     inicio_semana=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
-    semana_anterior=inicio_semana-timedelta(days=7)
-    inicio_utc=semana_anterior.astimezone(timezone.utc).isoformat(timespec="seconds")
-    fim_utc=inicio_semana.astimezone(timezone.utc).isoformat(timespec="seconds")
-    chave=semana_anterior.date().isoformat()
+    # Publicação automática na segunda fecha a semana anterior.
+    # Publicação manual antes de segunda mostra a semana em andamento.
+    if forcar and agora.weekday() != 0:
+        semana_inicio=inicio_semana
+        semana_fim=inicio_semana+timedelta(days=7)
+    else:
+        semana_inicio=inicio_semana-timedelta(days=7)
+        semana_fim=inicio_semana
+    inicio_utc=semana_inicio.astimezone(timezone.utc).isoformat(timespec="seconds")
+    fim_utc=semana_fim.astimezone(timezone.utc).isoformat(timespec="seconds")
+    chave=semana_inicio.date().isoformat()
     with db() as c:
         if not forcar and c.execute("SELECT 1 FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone():
             return False
@@ -486,7 +493,7 @@ async def publicar_ranking_semanal(forcar=False):
     else:
         geral_texto="Nenhum vídeo aprovado nesta semana."
 
-    periodo=f"{semana_anterior.strftime('%d/%m/%Y')} até {(inicio_semana-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
+    periodo=f"{semana_inicio.strftime('%d/%m/%Y')} até {(semana_fim-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
     view=discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
         discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\n-# Desempenho dos membros • "+periodo),
