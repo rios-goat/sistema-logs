@@ -665,9 +665,9 @@ async def conferir_meus_registros(i:discord.Interaction):
         lines.append(f"#{r['id']} • {r['account']} • {r['views']:,} views • {r['likes']:,} curtidas • {r['status']}")
         if r["status"]=="APROVADO":
             total_views+=r["views"]; total_likes+=r["likes"]; aprovados+=1
-    body="\\n".join(lines)
-    if len(body)>1700: body=body[:1700]+"\\n... (lista resumida)"
-    await i.response.send_message(f"**Seus registros da semana ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\\n{body}\\n\\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",ephemeral=True)
+    body="\n".join(lines)
+    if len(body)>1700: body=body[:1700]+"\n... (lista resumida)"
+    await i.response.send_message(f"**Seus registros da semana ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\n{body}\n\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",ephemeral=True)
 
 @bot.tree.command(name="registrar_logs",description="Envia números e comprovante para análise.")
 async def registrar_logs(i:discord.Interaction,roblox_nick:app_commands.Range[str,1,80],conta_social:app_commands.Range[str,1,150],curtidas:app_commands.Range[int,0,100000000],seguidores:app_commands.Range[int,0,100000000],views:app_commands.Range[int,0,100000000]=0,comprovante:discord.Attachment=None,link_comprovante:str=None,foto2:discord.Attachment=None,foto3:discord.Attachment=None,foto4:discord.Attachment=None,foto5:discord.Attachment=None,foto6:discord.Attachment=None,foto7:discord.Attachment=None,foto8:discord.Attachment=None,foto9:discord.Attachment=None,foto10:discord.Attachment=None):
