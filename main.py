@@ -521,6 +521,9 @@ class Bot(commands.Bot):
         for tid in transfer_ids: self.add_view(TransferView(tid))
         synced=await self.tree.sync()
         log.info("Comandos globais sincronizados: %s. Disponíveis em todos os servidores onde o bot estiver instalado.",len(synced))
+        if not verificar_ranking_semanal.is_running():
+            verificar_ranking_semanal.start()
+            log.info("Agendador do ranking semanal iniciado.")
 intents=discord.Intents.default()
 bot=Bot(command_prefix="!",intents=intents)
 @bot.event
@@ -543,8 +546,6 @@ async def verificar_ranking_semanal():
 @verificar_ranking_semanal.before_loop
 async def antes_de_verificar_ranking():
     await bot.wait_until_ready()
-
-verificar_ranking_semanal.start()
 
 @bot.tree.command(name="atualizar_conta",description="Configura as regras de conversão de LOGS.")
 @admin()
