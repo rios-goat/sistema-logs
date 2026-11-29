@@ -471,7 +471,7 @@ async def publicar_ranking_semanal(forcar=False):
         if not ordenados:
             return "Nenhum vídeo aprovado nesta semana."
         medalhas=("🥇","🥈","🥉")
-        return "\\n".join(
+        return "\n".join(
             f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  **{r[campo]:,}**  •  🎬 {r['videos']} vídeo(s)"
             for n,r in enumerate(ordenados,1)
         )
@@ -479,7 +479,7 @@ async def publicar_ranking_semanal(forcar=False):
     geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)[:10]
     if geral:
         medalhas=("🥇","🥈","🥉")
-        geral_texto="\\n".join(
+        geral_texto="\n".join(
             f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  👁️ {r['views']:,}  •  ❤️ {r['likes']:,}  •  🎬 {r['videos']} vídeo(s)"
             for n,r in enumerate(geral,1)
         )
@@ -489,13 +489,13 @@ async def publicar_ranking_semanal(forcar=False):
     periodo=f"{semana_anterior.strftime('%d/%m/%Y')} até {(inicio_semana-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
     view=discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\\n-# Desempenho dos membros • "+periodo),
+        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\n-# Desempenho dos membros • "+periodo),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 👁️ Mais visualizações\\n"+linhas_ranking("views")),
+        discord.ui.TextDisplay("## 👁️ Mais visualizações\n"+linhas_ranking("views")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## ❤️ Mais curtidas\\n"+linhas_ranking("likes")),
+        discord.ui.TextDisplay("## ❤️ Mais curtidas\n"+linhas_ranking("likes")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 🏆 Ranking geral\\n"+geral_texto),
+        discord.ui.TextDisplay("## 🏆 Ranking geral\n"+geral_texto),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# COMExBot • Atualizado automaticamente toda segunda-feira às 00h"),
         accent_colour=0x5865F2
