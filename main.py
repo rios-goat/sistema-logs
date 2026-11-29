@@ -445,7 +445,6 @@ SAO_PAULO=ZoneInfo("America/Sao_Paulo")
 async def publicar_ranking_semanal(forcar=False):
     agora=datetime.now(SAO_PAULO)
     inicio_semana=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
-    fim_semana=inicio_semana+timedelta(days=7)
     semana_anterior=inicio_semana-timedelta(days=7)
     inicio_utc=semana_anterior.astimezone(timezone.utc).isoformat(timespec="seconds")
     fim_utc=inicio_semana.astimezone(timezone.utc).isoformat(timespec="seconds")
@@ -462,36 +461,46 @@ async def publicar_ranking_semanal(forcar=False):
     canal=bot.get_channel(RANKING_CHANNEL_ID)
     if canal is None:
         canal=await bot.fetch_channel(RANKING_CHANNEL_ID)
-    nomes={}
-    for r in rows:
-        try:
-            membro=await canal.guild.fetch_member(r["user_id"])
-            nomes[r["user_id"]]=discord.utils.escape_markdown(membro.display_name)
-        except (discord.NotFound,discord.Forbidden,discord.HTTPException,AttributeError):
-            nomes[r["user_id"]]=f"Usuário {r['user_id']}"
-    def paginar(titulo,linhas):
-        if not linhas: return [f"**{titulo}**\nNenhum vídeo aprovado nesta semana."]
-        paginas=[]; atual=f"**{titulo}**\n"
-        for linha in linhas:
-            if len(atual)+len(linha)+1>3900:
-                paginas.append(atual); atual=f"**{titulo} (continuação)**\n"
-            atual+=linha+"\n"
-        if atual.strip(): paginas.append(atual)
-        return paginas
-    def montar(titulo,campo):
-        ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)
-        linhas=[f"**{n}.** **{nomes[r['user_id']]}** — **{r[campo]:,}** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(ordenados,1)]
-        return paginar(titulo,linhas)
-    geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)
-    linhas_geral=[f"**{n}.** **{nomes[r['user_id']]}** — **{r['views']:,} views** • **{r['likes']:,} curtidas** • 🎬 **{r['videos']} vídeo(s)**" for n,r in enumerate(geral,1)]
-    blocos=[
-        montar("👁️ RANKING DE VISUALIZAÇÕES","views"),
-        montar("❤️ RANKING DE CURTIDAS","likes"),
-        paginar("🏆 RANKING GERAL COMEX",linhas_geral)
-    ]
-    for grupo in blocos:
-        for pagina in grupo:
-            await canal.send(pagina,allowed_mentions=discord.AllowedMentions.none())
+
+    def nome_azul(uid):
+        # A menção é apenas visual: AllowedMentions.none() impede qualquer notificação.
+        return f"<@{uid}>"
+
+    def linhas_ranking(campo):
+        ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)[:10]
+        if not ordenados:
+            return "Nenhum vídeo aprovado nesta semana."
+        medalhas=("🥇","🥈","🥉")
+        return "\\n".join(
+            f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  **{r[campo]:,}**  •  🎬 {r['videos']} vídeo(s)"
+            for n,r in enumerate(ordenados,1)
+        )
+
+    geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)[:10]
+    if geral:
+        medalhas=("🥇","🥈","🥉")
+        geral_texto="\\n".join(
+            f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  👁️ {r['views']:,}  •  ❤️ {r['likes']:,}  •  🎬 {r['videos']} vídeo(s)"
+            for n,r in enumerate(geral,1)
+        )
+    else:
+        geral_texto="Nenhum vídeo aprovado nesta semana."
+
+    periodo=f"{semana_anterior.strftime('%d/%m/%Y')} até {(inicio_semana-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
+    view=discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\\n-# Desempenho dos membros • "+periodo),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("## 👁️ Mais visualizações\\n"+linhas_ranking("views")),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("## ❤️ Mais curtidas\\n"+linhas_ranking("likes")),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("## 🏆 Ranking geral\\n"+geral_texto),
+        discord.ui.Separator(),
+        discord.ui.TextDisplay("-# COMExBot • Atualizado automaticamente toda segunda-feira às 00h"),
+        accent_colour=0x5865F2
+    ))
+    await canal.send(view=view,allowed_mentions=discord.AllowedMentions.none())
     with db() as c:
         c.execute("INSERT OR IGNORE INTO weekly_rankings_sent(week_start,sent_at) VALUES(?,?)",(chave,now()))
     log.info("Ranking semanal publicado no canal %s referente à semana %s.",RANKING_CHANNEL_ID,chave)
