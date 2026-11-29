@@ -54,6 +54,10 @@ def init_db():
         CREATE INDEX IF NOT EXISTS mov_user ON movements(user_id,id);
         """)
         cols={row[1] for row in c.execute("PRAGMA table_info(registrations)")}
+        if "guild_id" not in cols:
+            c.execute("ALTER TABLE registrations ADD COLUMN guild_id INTEGER NOT NULL DEFAULT 0")
+            # O cadastro #20 do proprietário foi identificado como o registro oficial de 69 curtidas.
+            c.execute("UPDATE registrations SET guild_id=? WHERE id=20 AND user_id=?",(1554264275684565103,1340377944215785502))
         if "proof_type" not in cols: c.execute("ALTER TABLE registrations ADD COLUMN proof_type TEXT")
         if "proof_urls" not in cols: c.execute("ALTER TABLE registrations ADD COLUMN proof_urls TEXT NOT NULL DEFAULT '[]'")
         if "proof_types" not in cols: c.execute("ALTER TABLE registrations ADD COLUMN proof_types TEXT NOT NULL DEFAULT '[]'")
@@ -462,9 +466,9 @@ async def publicar_ranking_semanal(forcar=False):
         rows=c.execute("""
             SELECT user_id,SUM(views) views,SUM(likes) likes,COUNT(*) videos
             FROM registrations
-            WHERE status='APROVADO' AND created>=? AND created<?
+            WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<?
             GROUP BY user_id
-        """,(inicio_utc,fim_utc)).fetchall()
+        """,(1554264275684565103,inicio_utc,fim_utc)).fetchall()
     canal=bot.get_channel(RANKING_CHANNEL_ID)
     if canal is None:
         canal=await bot.fetch_channel(RANKING_CHANNEL_ID)
@@ -630,8 +634,8 @@ async def ranking_semanal(i:discord.Interaction):
     monday=today.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=today.weekday())
     next_monday=monday+timedelta(days=7)
     with db() as c:
-        views=c.execute("SELECT user_id,account,SUM(views) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
-        likes=c.execute("SELECT user_id,account,SUM(likes) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
+        views=c.execute("SELECT user_id,account,SUM(views) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
+        likes=c.execute("SELECT user_id,account,SUM(likes) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
     def lines(rows):
         return "\n".join(f"**{n}.** <@{r['user_id']}> — **{r['total']:,}** • 🎬 **{r['videos']} vídeo(s)** ({r['account']})" for n,r in enumerate(rows,1)) or "Ainda não há vídeos aprovados nesta semana."
     layout=discord.ui.LayoutView(timeout=None)
@@ -660,7 +664,7 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
     ini_utc=inicio.astimezone(timezone.utc).isoformat(timespec="seconds")
     fim_utc=fim.astimezone(timezone.utc).isoformat(timespec="seconds")
     with db() as c:
-        rows=c.execute("SELECT id,account,views,likes,status,created FROM registrations WHERE user_id=? AND created>=? AND created<? ORDER BY created",(alvo_id,ini_utc,fim_utc)).fetchall()
+        rows=c.execute("SELECT id,account,views,likes,status,created FROM registrations WHERE user_id=? AND guild_id=? AND created>=? AND created<? ORDER BY created",(alvo_id,1554264275684565103,ini_utc,fim_utc)).fetchall()
     if not rows:
         return await i.response.send_message(f"Não encontrei registros para o ID `{alvo_id}` no período {inicio:%d/%m/%Y} a {(fim-timedelta(days=1)):%d/%m/%Y}.",ephemeral=True)
     lines=[]
@@ -700,7 +704,7 @@ async def registrar_logs(i:discord.Interaction,roblox_nick:app_commands.Range[st
             old=c.execute("SELECT id FROM registrations WHERE proof_url=? LIMIT 1",(link_comprovante.strip(),)).fetchone()
             if old: flags.append(f"Link já usado no cadastro #{old['id']}.")
         if not any((views,curtidas,seguidores)): flags.append("Todos os números estão zerados.")
-        cur=c.execute("INSERT INTO registrations(user_id,roblox,account,views,likes,followers,logs,proof_url,proof_hash,proof_type,proof_urls,proof_types,flags,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(i.user.id,roblox_nick,conta_social,views,curtidas,seguidores,total,urls[0] if urls else None,hashes[0] if hashes else None,types[0] if types else "",json.dumps(urls),json.dumps(types),json.dumps(flags,ensure_ascii=False),now()))
+        cur=c.execute("INSERT INTO registrations(user_id,roblox,account,views,likes,followers,logs,proof_url,proof_hash,proof_type,proof_urls,proof_types,flags,created,guild_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(i.user.id,roblox_nick,conta_social,views,curtidas,seguidores,total,urls[0] if urls else None,hashes[0] if hashes else None,types[0] if types else "",json.dumps(urls),json.dumps(types),json.dumps(flags,ensure_ascii=False),now(),i.guild_id or 0))
         rid=cur.lastrowid
         for proof_hash in hashes: c.execute("INSERT OR IGNORE INTO proof_hashes VALUES(?,?,?,?)",(proof_hash,rid,i.user.id,now()))
     await i.response.send_message(f"Cadastro #{rid} enviado com {len(photos)} foto(s) para análise. Cálculo: {total} LOGS. Status: PENDENTE; o saldo só entra após aprovação.",ephemeral=True)
