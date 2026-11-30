@@ -360,6 +360,11 @@ class MemberReplyModal(discord.ui.Modal):
                     ch=i.client.get_channel(channel_id) or await i.client.fetch_channel(channel_id)
                     await ch.send(view=SimpleNoticeView(notice))
                 except Exception: log.exception("Falha ao encaminhar resposta do membro.")
+def panel_view(title,message,accent=0x9167FF):
+    view=discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(discord.ui.TextDisplay(f"# {title}"),discord.ui.Separator(),discord.ui.TextDisplay(message),accent_colour=accent))
+    return view
+
 class SimpleNoticeView(discord.ui.LayoutView):
     def __init__(self,message):
         super().__init__(timeout=None)
@@ -756,15 +761,15 @@ async def carteira(i,membro:discord.Member|None=None):
     alvo=membro or i.user
     nome=alvo.display_name
     saldo=balance(alvo.id)
-    await i.response.send_message(f"💰 **Carteira de {discord.utils.escape_markdown(nome)}**\nSaldo: **{saldo:,} LOGS**.",ephemeral=True)
+    await i.response.send_message(view=panel_view("💰 CARTEIRA DE LOGS",f"**Membro:** {discord.utils.escape_markdown(nome)}\n\n# {saldo:,} LOGS\n-# Saldo disponível",0x2ECC71),ephemeral=True)
 @bot.tree.command(name="meus_logs",description="Mostra seus cadastros e movimentações recentes.")
 async def meus_logs(i):
     with db() as c:
         regs=c.execute("SELECT id,logs,status FROM registrations WHERE user_id=? ORDER BY id DESC LIMIT 8",(i.user.id,)).fetchall()
         movs=c.execute("SELECT amount,kind,reason FROM movements WHERE user_id=? ORDER BY id DESC LIMIT 8",(i.user.id,)).fetchall()
-    lines=[f"Cadastro #{r['id']}: {r['logs']} LOGS — {r['status']}" for r in regs] or ["Nenhum cadastro."]
-    lines+=["","Movimentações:"]+[f"{m['amount']:+} — {m['kind']} ({m['reason']})" for m in movs]
-    await i.response.send_message("\n".join(lines),ephemeral=True)
+    cadastros="\n".join(f"**#{r['id']}** • **{r['logs']:,} LOGS** • {r['status']}" for r in regs) or "Nenhum cadastro encontrado."
+    movimentos="\n".join(f"**{m['amount']:+,} LOGS** • {m['kind']}\n-# {m['reason']}" for m in movs) or "Nenhuma movimentação encontrada."
+    await i.response.send_message(view=panel_view("📚 MEUS LOGS",f"## 📥 ÚLTIMOS CADASTROS\n{cadastros}\n\n## 💳 ÚLTIMAS MOVIMENTAÇÕES\n{movimentos}",0x9167FF),ephemeral=True)
 @bot.tree.command(name="ranking_logs",description="Exibe os 10 maiores saldos.")
 async def ranking_logs(i):
     with db() as c:
@@ -839,7 +844,7 @@ async def descontar_saldo(i,membro:discord.Member,quantidade:app_commands.Range[
         log.exception("Saldo descontado, mas falhou o envio da auditoria")
 @bot.tree.command(name="consultar_logs",description="Consulta saldo de qualquer membro.")
 @admin()
-async def consultar_logs(i,membro:discord.Member): await i.response.send_message(f"{membro.mention}: **{balance(membro.id)} LOGS**.",ephemeral=True)
+async def consultar_logs(i,membro:discord.Member): await i.response.send_message(view=panel_view("💰 CONSULTA DE SALDO",f"**Membro:** {membro.mention}\n\n# {balance(membro.id):,} LOGS",0x2ECC71),ephemeral=True)
 @bot.tree.command(name="historico_logs",description="Consulta as últimas movimentações.")
 @admin()
 async def historico_logs(i):
