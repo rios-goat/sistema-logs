@@ -656,38 +656,28 @@ async def ranking_semanal(i:discord.Interaction):
 @bot.tree.command(name="conferir_registros",description="Verifica os registros semanais de qualquer membro pelo ID.")
 async def conferir_registros(i:discord.Interaction,usuario_id:str):
     if i.user.id != LOGS_STAFF_USER_ID:
-        return await i.response.send_message("Comando reservado ao proprietário do bot.",ephemeral=True)
+        return await i.response.send_message(view=panel_view("🔒 ACESSO RESTRITO","Comando reservado ao proprietário do bot.",0xE74C3C),ephemeral=True)
     alvo=usuario_id.strip().replace("<@","").replace(">","").replace("!","")
     if not alvo.isdigit():
-        return await i.response.send_message("Informe um ID numérico válido do Discord.",ephemeral=True)
-    alvo_id=int(alvo)
-    agora=datetime.now(SAO_PAULO)
+        return await i.response.send_message(view=panel_view("⚠️ ID INVÁLIDO","Informe um ID numérico válido do Discord.",0xE74C3C),ephemeral=True)
+    alvo_id=int(alvo); agora=datetime.now(SAO_PAULO)
     inicio=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
-    if agora.weekday()==0:
-        inicio-=timedelta(days=7)
+    if agora.weekday()==0: inicio-=timedelta(days=7)
     fim=inicio+timedelta(days=7)
-    ini_utc=inicio.astimezone(timezone.utc).isoformat(timespec="seconds")
-    fim_utc=fim.astimezone(timezone.utc).isoformat(timespec="seconds")
+    ini_utc=inicio.astimezone(timezone.utc).isoformat(timespec="seconds"); fim_utc=fim.astimezone(timezone.utc).isoformat(timespec="seconds")
     with db() as c:
         rows=c.execute("SELECT id,account,views,likes,status,created FROM registrations WHERE user_id=? AND guild_id=? AND created>=? AND created<? ORDER BY created",(alvo_id,1554264275684565103,ini_utc,fim_utc)).fetchall()
     if not rows:
-        return await i.response.send_message(f"Não encontrei registros para o ID `{alvo_id}` no período {inicio:%d/%m/%Y} a {(fim-timedelta(days=1)):%d/%m/%Y}.",ephemeral=True)
-    lines=[]
-    total_views=total_likes=aprovados=0
+        return await i.response.send_message(view=panel_view("📭 NENHUM REGISTRO",f"Não encontrei registros para o ID {alvo_id} no período {inicio:%d/%m/%Y} a {(fim-timedelta(days=1)):%d/%m/%Y}.",0xE67E22),ephemeral=True)
+    lines=[]; total_views=total_likes=aprovados=0
     for r in rows:
-        lines.append(f"Cadastro #{r['id']} • {r['account']} • {r['views']:,} views • {r['likes']:,} curtidas • **{r['status']}**")
-        if r["status"]=="APROVADO":
-            total_views+=r["views"]
-            total_likes+=r["likes"]
-            aprovados+=1
-    body="\n".join(lines)
-    if len(body)>1700:
-        body=body[:1700]+"\n... (lista resumida)"
-    await i.response.send_message(
-        f"**Registros semanais do ID `{alvo_id}` ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\n{body}\n\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",
-        ephemeral=True
-    )
-
+        icon="✅" if r["status"]=="APROVADO" else ("❌" if r["status"]=="REPROVADO" else "🟡")
+        lines.append(f"{icon} **Cadastro #{r['id']}** • {r['account']}\n👁️ {r['views']:,} views • ❤️ {r['likes']:,} curtidas • **{r['status']}**")
+        if r["status"]=="APROVADO": total_views+=r["views"]; total_likes+=r["likes"]; aprovados+=1
+    body="\n\n".join(lines)
+    if len(body)>1700: body=body[:1650]+"\n… lista resumida"
+    msg=f"**Membro:** <@{alvo_id}>\n**Período:** {inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m}\n\n## 📁 REGISTROS\n{body}\n\n## 📈 TOTAL APROVADO\n🎬 **{aprovados} vídeo(s)**\n👁️ **{total_views:,} views**\n❤️ **{total_likes:,} curtidas**"
+    await i.response.send_message(view=panel_view("📊 CONFERÊNCIA SEMANAL",msg,0x5865F2),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 @bot.tree.command(name="listar_registros_legados",description="Lista cadastros antigos ainda não classificados como COMEx.")
 async def listar_registros_legados(i:discord.Interaction):
     if i.user.id != LOGS_STAFF_USER_ID:
@@ -772,36 +762,21 @@ async def meus_logs(i):
     await i.response.send_message(view=panel_view("📚 MEUS LOGS",f"## 📥 ÚLTIMOS CADASTROS\n{cadastros}\n\n## 💳 ÚLTIMAS MOVIMENTAÇÕES\n{movimentos}",0x9167FF),ephemeral=True)
 @bot.tree.command(name="ranking_logs",description="Exibe os 10 maiores saldos.")
 async def ranking_logs(i):
-    with db() as c:
-        rows=c.execute("SELECT user_id,balance FROM wallets WHERE balance>0 ORDER BY balance DESC LIMIT 10").fetchall()
-    embed=discord.Embed(title="🏆 Ranking de LOGS",color=0xD4AF37)
-    if not rows:
-        embed.description="Ainda não há saldos no ranking."
+    with db() as c: rows=c.execute("SELECT user_id,balance FROM wallets WHERE balance>0 ORDER BY balance DESC LIMIT 10").fetchall()
+    if not rows: ranking="Ainda não há saldos no ranking."
     else:
-        medals=["🥇","🥈","🥉"]
-        lines=[]
+        medals=["🥇","🥈","🥉"]; lines=[]
         for n,r in enumerate(rows,1):
-            user=None
-            if i.guild:
-                user=i.guild.get_member(r["user_id"])
-                if user is None:
-                    try:
-                        user=await i.guild.fetch_member(r["user_id"])
-                    except (discord.NotFound,discord.Forbidden,discord.HTTPException):
-                        user=None
+            user=i.guild.get_member(r["user_id"]) if i.guild else None
+            if user is None: user=bot.get_user(r["user_id"])
             if user is None:
-                user=bot.get_user(r["user_id"])
-            if user is None:
-                try:
-                    user=await bot.fetch_user(r["user_id"])
-                except (discord.NotFound,discord.Forbidden,discord.HTTPException):
-                    user=None
+                try: user=await bot.fetch_user(r["user_id"])
+                except (discord.NotFound,discord.Forbidden,discord.HTTPException): user=None
             name=(user.display_name if isinstance(user,discord.Member) else user.name) if user else "Membro não encontrado"
             prefix=medals[n-1] if n<=3 else f"**{n}º**"
             lines.append(f"{prefix} **{discord.utils.escape_markdown(name)}** — **{r['balance']:,} LOGS**")
-        embed.description="\n".join(lines)
-    embed.set_footer(text="COMEXBot • Ranking de saldos")
-    await i.response.send_message(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+        ranking="\n\n".join(lines)
+    await i.response.send_message(view=panel_view("🏆 RANKING DE LOGS",ranking,0xD4AF37),allowed_mentions=discord.AllowedMentions.none())
 @bot.tree.command(name="editar_saldo",description="Adiciona, remove ou define o saldo de um membro.")
 @logs_staff()
 @app_commands.choices(modo=[app_commands.Choice(name="Adicionar",value="adicionar"),app_commands.Choice(name="Remover",value="remover"),app_commands.Choice(name="Definir",value="definir")])
@@ -849,7 +824,8 @@ async def consultar_logs(i,membro:discord.Member): await i.response.send_message
 @admin()
 async def historico_logs(i):
     with db() as c: rows=c.execute("SELECT user_id,amount,balance_after,kind,actor FROM movements ORDER BY id DESC LIMIT 20").fetchall()
-    await i.response.send_message("\\n".join(f"<@{r['user_id']}> {r['amount']:+} → {r['balance_after']} ({r['kind']}) por <@{r['actor']}>" for r in rows) or "Sem movimentações.",ephemeral=True)
+    body="\n\n".join(f"**<@{r['user_id']}>** • {r['amount']:+,} → **{r['balance_after']:,} LOGS**\n-# {r['kind']} • Responsável: <@{r['actor']}>" for r in rows) or "Sem movimentações."
+    await i.response.send_message(view=panel_view("🧾 HISTÓRICO DE LOGS",body,0x5865F2),ephemeral=True)
 @bot.tree.command(name="analisar_logs",description="Analisa dados e alertas de um cadastro.")
 @admin()
 async def analisar_logs(i,cadastro_id:app_commands.Range[int,1,2147483647]):
