@@ -675,11 +675,11 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
             total_views+=r["views"]
             total_likes+=r["likes"]
             aprovados+=1
-    body="\\n".join(lines)
+    body="\n".join(lines)
     if len(body)>1700:
-        body=body[:1700]+"\\n... (lista resumida)"
+        body=body[:1700]+"\n... (lista resumida)"
     await i.response.send_message(
-        f"**Registros semanais do ID `{alvo_id}` ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\\n{body}\\n\\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",
+        f"**Registros semanais do ID `{alvo_id}` ({inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m})**\n{body}\n\n**Total aprovado:** {aprovados} vídeo(s) • {total_views:,} views • {total_likes:,} curtidas.",
         ephemeral=True
     )
 
