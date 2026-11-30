@@ -173,35 +173,23 @@ def registration_embed(kind,rid,status="PENDENTE",reason=None,reviewer=None):
         if kind=="live":
             r=c.execute("SELECT * FROM live_registrations WHERE id=?",(rid,)).fetchone()
             if not r: return None
-            e=discord.Embed(title=f"🔴 Registro de LIVE • #{rid}",color=0xF1C40F if status=="PENDENTE" else (0x2ECC71 if status=="APROVADO" else 0xE74C3C))
-            e.add_field(name="Membro",value=f"<@{r['user_id']}>",inline=False)
-            e.add_field(name="Nick Roblox",value=r["roblox"],inline=True)
-            e.add_field(name="Nick Discord",value=r["discord_nick"],inline=True)
-            e.add_field(name="Cargo COMEX",value=r["comex_role"],inline=True)
-            e.add_field(name="Visualizações",value=f"{r['views']:,}",inline=True)
-            e.add_field(name="LOGS preliminares",value=f"{r['logs']:,}",inline=True)
+            title=f"🔴 REGISTRO DE LIVE • #{rid}"
+            details=f"**Membro:** <@{r['user_id']}>\n**Nick Roblox:** {r['roblox']}\n**Nick Discord:** {r['discord_nick']}\n**Cargo COMEX:** {r['comex_role']}\n\n👁️ **Visualizações:** {r['views']:,}\n💰 **LOGS preliminares:** {r['logs']:,}"
         else:
             r=c.execute("SELECT * FROM registrations WHERE id=?",(rid,)).fetchone()
             if not r: return None
-            e=discord.Embed(title=f"📥 Registro de vídeo • #{rid}",color=0xF1C40F if status=="PENDENTE" else (0x2ECC71 if status=="APROVADO" else 0xE74C3C))
-            e.add_field(name="Membro",value=f"<@{r['user_id']}>",inline=False)
-            e.add_field(name="Nick Roblox",value=r["roblox"],inline=True)
-            e.add_field(name="Conta social",value=r["account"],inline=True)
-            e.add_field(name="Visualizações",value=f"{r['views']:,}",inline=True)
-            e.add_field(name="Curtidas",value=f"{r['likes']:,}",inline=True)
-            e.add_field(name="Seguidores",value=f"{r['followers']:,}",inline=True)
-            e.add_field(name="LOGS preliminares",value=f"{r['logs']:,}",inline=True)
-    label={"PENDENTE":"🟡 Pendente de análise","APROVADO":"✅ ACEITO","REPROVADO":"❌ NÃO ACEITO"}.get(status,status)
-    e.add_field(name="Status",value=label,inline=False)
-    if reason: e.add_field(name="Motivo / observação",value=reason[:1024],inline=False)
-    if reviewer: e.add_field(name="Analisado por",value=f"<@{reviewer}>",inline=False)
-    e.set_footer(text="Sistema de LOGS • Atualizado automaticamente")
-    return e
-
+            title=f"📥 REGISTRO DE VÍDEO • #{rid}"
+            details=f"**Membro:** <@{r['user_id']}>\n**Nick Roblox:** {r['roblox']}\n**Conta social:** {r['account']}\n\n👁️ **Visualizações:** {r['views']:,}\n❤️ **Curtidas:** {r['likes']:,}\n👥 **Seguidores:** {r['followers']:,}\n💰 **LOGS preliminares:** {r['logs']:,}"
+    label={"PENDENTE":"🟡 PENDENTE DE ANÁLISE","APROVADO":"✅ APROVADO","REPROVADO":"❌ REPROVADO"}.get(status,status)
+    details+=f"\n\n**Status:** {label}"
+    if reason: details+=f"\n**Observação:** {reason[:900]}"
+    if reviewer: details+=f"\n**Analisado por:** <@{reviewer}>"
+    accent=0xF1C40F if status=="PENDENTE" else (0x2ECC71 if status=="APROVADO" else 0xE74C3C)
+    return panel_view(title,details,accent)
 async def post_registration_notice(guild,kind,rid):
     try:
         channel=(guild.get_channel(REGISTRATION_CHANNEL_ID) if guild else None) or await bot.fetch_channel(REGISTRATION_CHANNEL_ID)
-        message=await channel.send(embed=registration_embed(kind,rid))
+        message=await channel.send(view=registration_embed(kind,rid))
         with db() as c:
             c.execute("INSERT OR REPLACE INTO registration_announcements(kind,registration_id,channel_id,message_id) VALUES(?,?,?,?)",(kind,rid,channel.id,message.id))
     except Exception:
@@ -214,7 +202,7 @@ async def update_registration_notice(kind,rid,status,reason,reviewer):
         if not saved: return
         channel=bot.get_channel(saved["channel_id"]) or await bot.fetch_channel(saved["channel_id"])
         message=await channel.fetch_message(saved["message_id"])
-        await message.edit(embed=registration_embed(kind,rid,status,reason,reviewer),view=None)
+        await message.edit(content=None,embed=None,view=registration_embed(kind,rid,status,reason,reviewer))
     except discord.NotFound:
         log.warning("Aviso público do cadastro %s #%s não foi encontrado.",kind,rid)
     except Exception:
