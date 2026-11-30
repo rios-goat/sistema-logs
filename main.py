@@ -649,8 +649,9 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
     if not alvo.isdigit():
         return await i.response.send_message(view=panel_view("⚠️ ID INVÁLIDO","Informe um ID numérico válido do Discord.",0xE74C3C),ephemeral=True)
     alvo_id=int(alvo); agora=datetime.now(SAO_PAULO)
+    # Sempre considera a semana atual: segunda-feira 00:00 até a próxima segunda 00:00.
+    # Assim, ao virar a semana, o período muda automaticamente sem ajuste manual.
     inicio=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
-    if agora.weekday()==0: inicio-=timedelta(days=7)
     fim=inicio+timedelta(days=7)
     ini_utc=inicio.astimezone(timezone.utc).isoformat(timespec="seconds"); fim_utc=fim.astimezone(timezone.utc).isoformat(timespec="seconds")
     with db() as c:
