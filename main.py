@@ -670,15 +670,27 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
 @bot.tree.command(name="listar_registros_legados",description="Lista cadastros antigos ainda não classificados como COMEx.")
 async def listar_registros_legados(i:discord.Interaction):
     if i.user.id != LOGS_STAFF_USER_ID:
-        return await i.response.send_message("Comando reservado ao proprietário do bot.",ephemeral=True)
+        return await i.response.send_message(view=panel_view("🔒 ACESSO RESTRITO","Comando reservado ao proprietário do bot.",0xE74C3C),ephemeral=True)
     with db() as c:
         rows=c.execute("SELECT id,user_id,roblox,account,views,likes,status,created FROM registrations WHERE guild_id=0 ORDER BY id DESC LIMIT 25").fetchall()
     if not rows:
-        return await i.response.send_message("Não há registros antigos sem servidor associado.",ephemeral=True)
-    lines=[]
+        return await i.response.send_message(view=panel_view("📭 REGISTROS ANTIGOS","Não há registros antigos sem servidor associado.",0xE67E22),ephemeral=True)
+    blocos=[]; atual=[]; tamanho=0
     for r in rows:
-        lines.append(f"**#{r['id']}** • ID Discord: `{r['user_id']}` • {r['roblox']} / {r['account']} • 👁️ {r['views']:,} • ❤️ {r['likes']:,} • {r['status']}")
-    await i.response.send_message("**Cadastros antigos sem servidor (últimos 25):**\\n"+ "\\n".join(lines)+"\\n\\nUse `/incluir_registros_comex` somente com os IDs que forem cadastros reais da COMEx. Testes devem ficar de fora.",ephemeral=True)
+        linha=f"**Cadastro #{r['id']}** • <@{r['user_id']}>\n**Roblox:** {str(r['roblox'] or 'Não informado')[:60]} • **Conta:** {str(r['account'] or 'Não informada')[:60]}\n👁️ {r['views']:,} views • ❤️ {r['likes']:,} curtidas • **{r['status']}**"
+        if atual and tamanho+len(linha)+2>1500:
+            blocos.append("\n\n".join(atual)); atual=[]; tamanho=0
+        atual.append(linha); tamanho+=len(linha)+2
+    if atual: blocos.append("\n\n".join(atual))
+    total=len(rows)
+    for numero,bloco in enumerate(blocos,1):
+        titulo=f"📁 REGISTROS ANTIGOS • {numero}/{len(blocos)}"
+        rodape=f"\n\n-# Exibindo até 25 cadastros sem servidor associado.\n-# Confira os registros antes de classificá-los como COMEx."
+        view=panel_view(titulo,bloco+rodape,0x9167FF)
+        if numero==1:
+            await i.response.send_message(view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await i.followup.send(view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 @bot.tree.command(name="incluir_registros_comex",description="Classifica cadastros antigos selecionados como registros da COMEx.")
 async def incluir_registros_comex(i:discord.Interaction,ids:str):
