@@ -871,6 +871,28 @@ async def registros_bot(i:discord.Interaction,tipo:app_commands.Choice[str],limi
         log.exception("Falha ao consultar auditoria geral.")
         await i.followup.send(view=panel_view("❌ ERRO NA CONSULTA","Não foi possível consultar os registros do banco de dados.",0xE74C3C),ephemeral=True)
 
+@bot.tree.command(name="registros_editar_saldo",description="Mostra quem editou saldos, valores, motivos e saldos finais.")
+@logs_staff()
+async def registros_editar_saldo(i:discord.Interaction,limite:app_commands.Range[int,1,20]=15,membro:discord.Member|None=None):
+    with db() as c:
+        if membro:
+            rows=c.execute("SELECT user_id,amount,balance_after,kind,reason,actor,created FROM movements WHERE user_id=? AND kind IN ('SALDO_ADICIONADO','SALDO_REMOVIDO','SALDO_DEFINIDO','DESCONTO') ORDER BY id DESC LIMIT ?",(membro.id,limite)).fetchall()
+        else:
+            rows=c.execute("SELECT user_id,amount,balance_after,kind,reason,actor,created FROM movements WHERE kind IN ('SALDO_ADICIONADO','SALDO_REMOVIDO','SALDO_DEFINIDO','DESCONTO') ORDER BY id DESC LIMIT ?",(limite,)).fetchall()
+    if not rows:
+        return await i.response.send_message(view=panel_view("📭 NENHUMA EDIÇÃO ENCONTRADA","Não há alterações de saldo registradas para esse filtro.",0xE67E22),ephemeral=True)
+    linhas=[]
+    for r in rows:
+        try: data=datetime.fromisoformat(r["created"].replace("Z","+00:00")).astimezone(SAO_PAULO).strftime("%d/%m/%Y às %H:%M")
+        except Exception: data=r["created"] or "Data indisponível"
+        acao={"SALDO_ADICIONADO":"Adicionou LOGS","SALDO_REMOVIDO":"Removeu LOGS","SALDO_DEFINIDO":"Definiu o saldo","DESCONTO":"Descontou LOGS"}.get(r["kind"],r["kind"])
+        linhas.append(f"### 💰 {acao}\n**Responsável:** <@{r['actor']}>\n**Membro afetado:** <@{r['user_id']}>\n**Alteração:** {r['amount']:+,} LOGS\n**Saldo após a edição:** {r['balance_after']:,} LOGS\n**Motivo:** {r['reason'] or 'Não informado'}\n-# 🕒 {data}")
+    conteudo="\n\n──────────────\n\n".join(linhas)
+    if len(conteudo)>3800: conteudo=conteudo[:3700]+"\n… conteúdo reduzido. Diminua o limite para ver menos registros."
+    titulo="🧾 REGISTROS DE EDIÇÃO DE SALDO"
+    if membro: titulo+=f" • {discord.utils.escape_markdown(membro.display_name)}"
+    await i.response.send_message(view=panel_view(titulo,f"**Edições encontradas:** {len(rows)}\n\n{conteudo}",0x5865F2),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
 @bot.tree.command(name="historico_logs",description="Consulta as últimas movimentações.")
 @admin()
 async def historico_logs(i):
