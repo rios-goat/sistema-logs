@@ -757,10 +757,14 @@ async def carteira(i,membro:discord.Member|None=None):
     nome=alvo.display_name
     saldo=balance(alvo.id)
     await i.response.send_message(f"💰 **Carteira de {discord.utils.escape_markdown(nome)}**\nSaldo: **{saldo:,} LOGS**.",ephemeral=True)
-@bot.tree.command(name="meus_logs",description="Mostra apenas a quantidade exata de LOGS disponíveis.")
+@bot.tree.command(name="meus_logs",description="Mostra seus cadastros e movimentações recentes.")
 async def meus_logs(i):
-    saldo=balance(i.user.id)
-    await i.response.send_message(f"💰 **LOGS disponíveis:** {saldo:,}",ephemeral=True)
+    with db() as c:
+        regs=c.execute("SELECT id,logs,status FROM registrations WHERE user_id=? ORDER BY id DESC LIMIT 8",(i.user.id,)).fetchall()
+        movs=c.execute("SELECT amount,kind,reason FROM movements WHERE user_id=? ORDER BY id DESC LIMIT 8",(i.user.id,)).fetchall()
+    lines=[f"Cadastro #{r['id']}: {r['logs']} LOGS — {r['status']}" for r in regs] or ["Nenhum cadastro."]
+    lines+=["","Movimentações:"]+[f"{m['amount']:+} — {m['kind']} ({m['reason']})" for m in movs]
+    await i.response.send_message("\n".join(lines),ephemeral=True)
 @bot.tree.command(name="ranking_logs",description="Exibe os 10 maiores saldos.")
 async def ranking_logs(i):
     with db() as c:
