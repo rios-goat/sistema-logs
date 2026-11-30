@@ -604,7 +604,7 @@ async def registrar_logs_live(i:discord.Interaction,nickroblox:app_commands.Rang
         cur=c.execute("INSERT INTO live_registrations(user_id,roblox,discord_nick,comex_role,views,likes,logs,proof_url,proof_hash,proof_type,proof_urls,proof_types,flags,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(i.user.id,nickroblox,nickdiscord,cargonocomex,viewsdalive,0,total,urls[0],hashes[0],types[0],json.dumps(urls),json.dumps(types),json.dumps(flags,ensure_ascii=False),now()))
         rid=cur.lastrowid
         for proof_hash in hashes: c.execute("INSERT OR IGNORE INTO live_proof_hashes VALUES(?,?,?,?)",(proof_hash,rid,i.user.id,now()))
-    await i.response.send_message(f"Cadastro LIVE #{rid} enviado com {len(photos)} foto(s) para análise. Cálculo preliminar: **{total} LOGS**. O crédito ocorre somente após aprovação.",ephemeral=True)
+    await i.response.send_message(view=panel_view("🔴 CADASTRO DE LIVE ENVIADO",f"**Cadastro:** #{rid}\n**Comprovantes:** {len(photos)} foto(s)\n**LOGS preliminares:** {total:,}\n\n🟡 **Status:** Pendente de análise\n-# O crédito ocorre somente após aprovação.",0xF1C40F),ephemeral=True)
     await post_live_review(rid)
     await post_registration_notice(i.guild,"live",rid)
     await audit(i.guild,f"🔴 Novo cadastro LIVE #{rid} enviado por {i.user.mention} com {len(photos)} foto(s).")
@@ -615,10 +615,10 @@ async def publicar_ranking(i:discord.Interaction):
     await i.response.defer(ephemeral=True)
     try:
         await publicar_ranking_semanal(forcar=True)
-        await i.followup.send(f"✅ Ranking semanal publicado no canal <#{RANKING_CHANNEL_ID}>.",ephemeral=True)
+        await i.followup.send(view=panel_view("🏆 RANKING PUBLICADO",f"Ranking semanal publicado no canal <#{RANKING_CHANNEL_ID}>.",0x2ECC71),ephemeral=True)
     except Exception:
         log.exception("Falha ao publicar ranking manualmente")
-        await i.followup.send("❌ Não consegui publicar o ranking. Confira os logs do bot.",ephemeral=True)
+        await i.followup.send(view=panel_view("❌ FALHA AO PUBLICAR","Não consegui publicar o ranking. Confira os logs do bot.",0xE74C3C),ephemeral=True)
 
 @bot.tree.command(name="ranking_semanal",description="Top 3 semanal de views e curtidas dos vídeos aprovados.")
 async def ranking_semanal(i:discord.Interaction):
@@ -717,7 +717,7 @@ async def registrar_logs(i:discord.Interaction,roblox_nick:app_commands.Range[st
         cur=c.execute("INSERT INTO registrations(user_id,roblox,account,views,likes,followers,logs,proof_url,proof_hash,proof_type,proof_urls,proof_types,flags,created,guild_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(i.user.id,roblox_nick,conta_social,views,curtidas,seguidores,total,urls[0] if urls else None,hashes[0] if hashes else None,types[0] if types else "",json.dumps(urls),json.dumps(types),json.dumps(flags,ensure_ascii=False),now(),i.guild_id or 0))
         rid=cur.lastrowid
         for proof_hash in hashes: c.execute("INSERT OR IGNORE INTO proof_hashes VALUES(?,?,?,?)",(proof_hash,rid,i.user.id,now()))
-    await i.response.send_message(f"Cadastro #{rid} enviado com {len(photos)} foto(s) para análise. Cálculo: {total} LOGS. Status: PENDENTE; o saldo só entra após aprovação.",ephemeral=True)
+    await i.response.send_message(view=panel_view("📥 CADASTRO ENVIADO",f"**Cadastro:** #{rid}\n**Comprovantes:** {len(photos)} foto(s)\n**LOGS calculados:** {total:,}\n\n🟡 **Status:** Pendente de análise\n-# O saldo só será creditado após aprovação.",0xF1C40F),ephemeral=True)
     await post_review(bot,rid)
     await post_registration_notice(i.guild,"video",rid)
     await audit(i.guild,f"📥 Novo cadastro #{rid} enviado por {i.user.mention} com {len(photos)} foto(s).")
@@ -781,8 +781,8 @@ async def editar_saldo(i,membro:discord.Member,quantidade:app_commands.Range[int
                 delta=quantidade; kind="SALDO_ADICIONADO"
             b=movement(c,membro.id,delta,kind,motivo,i.user.id)
     except ValueError as e:
-        return await i.response.send_message(str(e),ephemeral=True)
-    await i.response.send_message(f"Saldo de {membro.mention}: **{b} LOGS**.",ephemeral=True)
+        return await i.response.send_message(view=panel_view("⚠️ SALDO NÃO ALTERADO",str(e),0xE74C3C),ephemeral=True)
+    await i.response.send_message(view=panel_view("✅ SALDO ATUALIZADO",f"**Membro:** {membro.mention}\n\n# {b:,} LOGS",0x2ECC71),ephemeral=True)
     await audit(i.guild,f"🛠️ {i.user.mention} usou o modo {modo.value} em {membro.mention}. Quantidade: {quantidade} LOGS. Motivo: {motivo}. Saldo final: {b} LOGS.")
 @bot.tree.command(name="descontar_saldo",description="Desconta LOGS da carteira.")
 @admin()
@@ -793,14 +793,14 @@ async def descontar_saldo(i,membro:discord.Member,quantidade:app_commands.Range[
             c.execute("BEGIN IMMEDIATE")
             b=movement(c,membro.id,-quantidade,"DESCONTO",motivo,i.user.id)
     except ValueError as e:
-        return await i.edit_original_response(content=str(e))
+        return await i.edit_original_response(content=None,view=panel_view("⚠️ SALDO NÃO ALTERADO",str(e),0xE74C3C))
     except sqlite3.Error:
         log.exception("Erro SQLite ao descontar saldo")
-        return await i.edit_original_response(content="Não foi possível descontar os LOGS por um erro no banco de dados. Tente novamente.")
+        return await i.edit_original_response(content=None,view=panel_view("❌ ERRO NO BANCO DE DADOS","Não foi possível descontar os LOGS. Tente novamente.",0xE74C3C))
     except Exception:
         log.exception("Erro inesperado no comando descontar_saldo")
-        return await i.edit_original_response(content="Ocorreu um erro inesperado ao descontar os LOGS. O erro foi registrado para análise.")
-    await i.edit_original_response(content=f"Descontados {quantidade} LOGS de {discord.utils.escape_markdown(membro.display_name)}. Saldo: **{b} LOGS**.")
+        return await i.edit_original_response(content=None,view=panel_view("❌ ERRO INESPERADO","Ocorreu um erro ao descontar os LOGS. O erro foi registrado para análise.",0xE74C3C))
+    await i.edit_original_response(content=None,view=panel_view("➖ DESCONTO REALIZADO",f"**Membro:** {discord.utils.escape_markdown(membro.display_name)}\n**Descontados:** {quantidade:,} LOGS\n\n💰 **Saldo atual: {b:,} LOGS**",0xE67E22))
     try:
         await audit(i.guild,f"➖ {i.user.mention} descontou {quantidade} de {membro.mention}. Motivo: {motivo}")
     except Exception:
