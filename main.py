@@ -809,6 +809,56 @@ async def descontar_saldo(i,membro:discord.Member,quantidade:app_commands.Range[
 @bot.tree.command(name="consultar_logs",description="Consulta saldo de qualquer membro.")
 @admin()
 async def consultar_logs(i,membro:discord.Member): await i.response.send_message(view=panel_view("💰 CONSULTA DE SALDO",f"**Membro:** {membro.mention}\n\n# {balance(membro.id):,} LOGS",0x2ECC71),ephemeral=True)
+@bot.tree.command(name="registros_bot",description="Consulta auditoria de saldos, cadastros e transferências.")
+@admin()
+@app_commands.choices(tipo=[
+    app_commands.Choice(name="Tudo",value="todos"),
+    app_commands.Choice(name="Alterações de saldo",value="saldos"),
+    app_commands.Choice(name="Cadastros aceitos/recusados",value="cadastros"),
+    app_commands.Choice(name="Transferências aceitas/recusadas",value="transferencias")
+])
+async def registros_bot(i:discord.Interaction,tipo:app_commands.Choice[str],limite:app_commands.Range[int,1,20]=15):
+    await i.response.defer(ephemeral=True)
+    eventos=[]
+    def data_local(valor):
+        try: return datetime.fromisoformat(valor.replace("Z","+00:00")).astimezone(SAO_PAULO).strftime("%d/%m/%Y %H:%M")
+        except Exception: return valor or "Data indisponível"
+    try:
+        with db() as c:
+            if tipo.value in ("todos","saldos"):
+                rows=c.execute("SELECT user_id,amount,balance_after,kind,reason,actor,created FROM movements ORDER BY id DESC LIMIT 100").fetchall()
+                for r in rows:
+                    acao="adicionou" if r["amount"]>0 else "removeu"
+                    eventos.append((r["created"],f"💰 **ALTERAÇÃO DE SALDO**\n**Responsável:** <@{r['actor']}>\n**Membro:** <@{r['user_id']}>\n**Ação:** {acao} **{abs(r['amount']):,} LOGS** • Saldo final: **{r['balance_after']:,} LOGS**\n**Motivo:** {r['reason']}"))
+            if tipo.value in ("todos","cadastros"):
+                for tabela,nome in (("registrations","VÍDEO"),("live_registrations","LIVE")):
+                    rows=c.execute(f"SELECT id,user_id,status,reviewer,reason,reviewed,created,logs FROM {tabela} WHERE status IN ('APROVADO','REPROVADO') ORDER BY reviewed DESC LIMIT 100").fetchall()
+                    for r in rows:
+                        aprovado=r["status"]=="APROVADO"
+                        emoji="✅" if aprovado else "❌"
+                        eventos.append((r["reviewed"] or r["created"],f"{emoji} **CADASTRO {nome} {'APROVADO' if aprovado else 'REPROVADO'} • #{r['id']}**\n**Membro:** <@{r['user_id']}>\n**Responsável pela decisão:** <@{r['reviewer']}>\n**LOGS:** {r['logs']:,}\n**Motivo:** {r['reason'] or 'Não informado'}"))
+            if tipo.value in ("todos","transferencias"):
+                rows=c.execute("SELECT id,sender_id,receiver_id,amount,reason,status,reviewer_id,created,reviewed FROM log_transfers WHERE status IN ('APROVADA','REPROVADA') ORDER BY COALESCE(reviewed,created) DESC LIMIT 100").fetchall()
+                for r in rows:
+                    aprovado=r["status"]=="APROVADA"
+                    emoji="✅" if aprovado else "❌"
+                    eventos.append((r["reviewed"] or r["created"],f"{emoji} **TRANSFERÊNCIA {'ACEITA' if aprovado else 'RECUSADA'} • #{r['id']}**\n**De:** <@{r['sender_id']}> → **Para:** <@{r['receiver_id']}>\n**Quantidade:** {r['amount']:,} LOGS\n**Responsável pela decisão:** <@{r['reviewer_id'] or 0}>\n**Motivo:** {r['reason']}"))
+        eventos.sort(key=lambda item:item[0] or "",reverse=True)
+        eventos=eventos[:limite]
+        if not eventos:
+            texto="Não encontrei registros concluídos nessa categoria."
+        else:
+            partes=[]
+            for data,detalhe in eventos:
+                partes.append(f"{detalhe}\n-# 🕒 {data_local(data)}")
+            texto="\n\n──────────────\n\n".join(partes)
+            if len(texto)>3900: texto=texto[:3850]+"\n… resultados restantes omitidos. Reduza o limite para visualizar melhor."
+        titulos={"todos":"📚 AUDITORIA GERAL DO BOT","saldos":"💰 HISTÓRICO DE ALTERAÇÕES DE SALDO","cadastros":"📋 CADASTROS ACEITOS E RECUSADOS","transferencias":"🔁 TRANSFERÊNCIAS ACEITAS E RECUSADAS"}
+        await i.followup.send(view=panel_view(titulos[tipo.value],f"**Eventos mais recentes:** {len(eventos)}\n\n{texto}",0x5865F2),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+    except sqlite3.Error:
+        log.exception("Falha ao consultar auditoria geral.")
+        await i.followup.send(view=panel_view("❌ ERRO NA CONSULTA","Não foi possível consultar os registros do banco de dados.",0xE74C3C),ephemeral=True)
+
 @bot.tree.command(name="historico_logs",description="Consulta as últimas movimentações.")
 @admin()
 async def historico_logs(i):
