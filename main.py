@@ -472,22 +472,22 @@ async def publicar_ranking_semanal(forcar=False,semana_inicio_override=None):
         ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)[:10]
         if not ordenados: return "Nenhum vídeo aprovado nesta semana."
         medalhas=("🥇","🥈","🥉")
-        return "\\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • **{r[campo]:,}** • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(ordenados,1))
+        return "\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • **{r[campo]:,}** • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(ordenados,1))
     geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)[:10]
     if geral:
         medalhas=("🥇","🥈","🥉")
-        geral_texto="\\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • 👁️ {r['views']:,} • ❤️ {r['likes']:,} • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(geral,1))
+        geral_texto="\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • 👁️ {r['views']:,} • ❤️ {r['likes']:,} • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(geral,1))
     else: geral_texto="Nenhum vídeo aprovado nesta semana."
     periodo=f"{semana_inicio.strftime('%d/%m/%Y')} até {(semana_fim-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
     view=discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\\n-# Desempenho dos membros • "+periodo),
+        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\n-# Desempenho dos membros • "+periodo),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 👁️ Mais visualizações\\n"+linhas_ranking("views")),
+        discord.ui.TextDisplay("## 👁️ Mais visualizações\n"+linhas_ranking("views")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## ❤️ Mais curtidas\\n"+linhas_ranking("likes")),
+        discord.ui.TextDisplay("## ❤️ Mais curtidas\n"+linhas_ranking("likes")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 🏆 Ranking geral\\n"+geral_texto),
+        discord.ui.TextDisplay("## 🏆 Ranking geral\n"+geral_texto),
         discord.ui.Separator(),
         discord.ui.TextDisplay("-# Apenas vídeos aprovados entram na contagem. O ranking é recalculado quando um cadastro é aprovado ou reprovado."),
         accent_colour=0x5865F2
