@@ -622,23 +622,24 @@ async def publicar_ranking(i:discord.Interaction):
 
 @bot.tree.command(name="ranking_semanal",description="Top 3 semanal de views e curtidas dos vídeos aprovados.")
 async def ranking_semanal(i:discord.Interaction):
-    from datetime import timedelta
-    today=datetime.now(timezone.utc)
-    monday=today.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=today.weekday())
-    next_monday=monday+timedelta(days=7)
+    agora=datetime.now(SAO_PAULO)
+    inicio_local=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+    fim_local=inicio_local+timedelta(days=7)
+    inicio_utc=inicio_local.astimezone(timezone.utc).isoformat(timespec="seconds")
+    fim_utc=fim_local.astimezone(timezone.utc).isoformat(timespec="seconds")
     with db() as c:
-        views=c.execute("SELECT user_id,account,SUM(views) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
-        likes=c.execute("SELECT user_id,account,SUM(likes) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,monday.isoformat(timespec="seconds"),next_monday.isoformat(timespec="seconds"))).fetchall()
+        views=c.execute("SELECT user_id,account,SUM(views) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,inicio_utc,fim_utc)).fetchall()
+        likes=c.execute("SELECT user_id,account,SUM(likes) total,COUNT(*) videos FROM registrations WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<? GROUP BY user_id,account ORDER BY total DESC LIMIT 3",(1554264275684565103,inicio_utc,fim_utc)).fetchall()
     def lines(rows):
         return "\n".join(f"**{n}.** <@{r['user_id']}> — **{r['total']:,}** • 🎬 **{r['videos']} vídeo(s)** ({r['account']})" for n,r in enumerate(rows,1)) or "Ainda não há vídeos aprovados nesta semana."
     layout=discord.ui.LayoutView(timeout=None)
     layout.add_item(discord.ui.Container(
-        discord.ui.TextDisplay(f"# 🏆 RANKING SEMANAL • VÍDEOS\n-# Semana iniciada em {monday.strftime('%d/%m/%Y')} (UTC)"),
+        discord.ui.TextDisplay(f"# 🏆 RANKING SEMANAL • VÍDEOS\n-# Semana atual: {inicio_local.strftime('%d/%m/%Y')} a {(fim_local-timedelta(days=1)).strftime('%d/%m/%Y')} • Horário de Brasília"),
         discord.ui.Separator(),
         discord.ui.TextDisplay("## 👁️ Top 3 • Visualizações\n"+lines(views)),
         discord.ui.Separator(),
         discord.ui.TextDisplay("## ❤️ Top 3 • Curtidas\n"+lines(likes)),
-        discord.ui.TextDisplay("-# ATENÇÃO: só contam registros feitos nesta semana (segunda a domingo). A regra vale para vídeos, LIVES e demais atividades; registros de semanas anteriores não entram nesta contagem."),
+        discord.ui.TextDisplay("-# A contagem considera apenas cadastros de vídeo aprovados nesta semana. Na próxima segunda-feira, visualizações e curtidas começam uma nova contagem; o histórico anterior permanece salvo."),
         accent_colour=0x9167FF))
     await i.response.send_message(view=layout)
 @bot.tree.command(name="conferir_registros",description="Verifica os registros semanais de qualquer membro pelo ID.")
