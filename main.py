@@ -25,7 +25,7 @@ def init_db():
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS weekly_rankings_sent(week_start TEXT PRIMARY KEY,sent_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS weekly_rankings_sent(week_start TEXT PRIMARY KEY,sent_at TEXT NOT NULL,message_id INTEGER);
         CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY,balance INTEGER NOT NULL CHECK(balance>=0),updated TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS registrations(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,roblox TEXT NOT NULL,account TEXT NOT NULL,views INTEGER NOT NULL,likes INTEGER NOT NULL,followers INTEGER NOT NULL,logs INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'PENDENTE',proof_url TEXT,proof_hash TEXT,proof_type TEXT,flags TEXT NOT NULL DEFAULT '[]',reviewer INTEGER,reason TEXT,created TEXT NOT NULL,reviewed TEXT);
         CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,kind TEXT NOT NULL,reason TEXT NOT NULL,actor INTEGER NOT NULL,registration_id INTEGER,created TEXT NOT NULL);
@@ -53,6 +53,8 @@ def init_db():
         CREATE INDEX IF NOT EXISTS reg_user ON registrations(user_id,id);
         CREATE INDEX IF NOT EXISTS mov_user ON movements(user_id,id);
         """)
+        ranking_cols={row[1] for row in c.execute("PRAGMA table_info(weekly_rankings_sent)")}
+        if "message_id" not in ranking_cols: c.execute("ALTER TABLE weekly_rankings_sent ADD COLUMN message_id INTEGER")
         cols={row[1] for row in c.execute("PRAGMA table_info(registrations)")}
         if "guild_id" not in cols:
             c.execute("ALTER TABLE registrations ADD COLUMN guild_id INTEGER NOT NULL DEFAULT 0")
@@ -296,6 +298,7 @@ class ReviewReasonModal(discord.ui.Modal):
             await update_registration_notice("video",self.rid,"APROVADO" if self.approved else "REPROVADO",reason,i.user.id)
             await notify_member(i.client,self.rid,self.approved,reason,logs)
             await audit(i.guild,f"{'✅ Aprovado' if self.approved else '❌ Reprovado'}: cadastro #{self.rid}, membro <@{uid}>. Responsável: {i.user.mention}. Motivo: {reason}")
+            await atualizar_ranking_do_registro(self.rid)
             if i.message:
                 try: await i.message.edit(view=None)
                 except Exception: log.exception("Não foi possível atualizar painel de análise.")
@@ -439,12 +442,13 @@ class TransferView(discord.ui.LayoutView):
 RANKING_CHANNEL_ID=1562168419057401856
 SAO_PAULO=ZoneInfo("America/Sao_Paulo")
 
-async def publicar_ranking_semanal(forcar=False):
+async def publicar_ranking_semanal(forcar=False,semana_inicio_override=None):
     agora=datetime.now(SAO_PAULO)
     inicio_semana=(agora-timedelta(days=agora.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
-    # Publicação automática na segunda fecha a semana anterior.
-    # Publicação manual antes de segunda mostra a semana em andamento.
-    if forcar and agora.weekday() != 0:
+    if semana_inicio_override is not None:
+        semana_inicio=semana_inicio_override
+        semana_fim=semana_inicio+timedelta(days=7)
+    elif forcar and agora.weekday()!=0:
         semana_inicio=inicio_semana
         semana_fim=inicio_semana+timedelta(days=7)
     else:
@@ -454,7 +458,8 @@ async def publicar_ranking_semanal(forcar=False):
     fim_utc=semana_fim.astimezone(timezone.utc).isoformat(timespec="seconds")
     chave=semana_inicio.date().isoformat()
     with db() as c:
-        if not forcar and c.execute("SELECT 1 FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone():
+        existente=c.execute("SELECT message_id FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone()
+        if not forcar and semana_inicio_override is None and existente and existente["message_id"]:
             return False
         rows=c.execute("""
             SELECT user_id,SUM(views) views,SUM(likes) likes,COUNT(*) videos
@@ -462,53 +467,58 @@ async def publicar_ranking_semanal(forcar=False):
             WHERE status='APROVADO' AND guild_id=? AND created>=? AND created<?
             GROUP BY user_id
         """,(1554264275684565103,inicio_utc,fim_utc)).fetchall()
-    canal=bot.get_channel(RANKING_CHANNEL_ID)
-    if canal is None:
-        canal=await bot.fetch_channel(RANKING_CHANNEL_ID)
-
-    def nome_azul(uid):
-        # A menção é apenas visual: AllowedMentions.none() impede qualquer notificação.
-        return f"<@{uid}>"
-
+    canal=bot.get_channel(RANKING_CHANNEL_ID) or await bot.fetch_channel(RANKING_CHANNEL_ID)
     def linhas_ranking(campo):
         ordenados=sorted(rows,key=lambda r:r[campo],reverse=True)[:10]
-        if not ordenados:
-            return "Nenhum vídeo aprovado nesta semana."
+        if not ordenados: return "Nenhum vídeo aprovado nesta semana."
         medalhas=("🥇","🥈","🥉")
-        return "\n".join(
-            f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  **{r[campo]:,}**  •  🎬 {r['videos']} vídeo(s)"
-            for n,r in enumerate(ordenados,1)
-        )
-
+        return "\\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • **{r[campo]:,}** • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(ordenados,1))
     geral=sorted(rows,key=lambda r:r["views"]+r["likes"],reverse=True)[:10]
     if geral:
         medalhas=("🥇","🥈","🥉")
-        geral_texto="\n".join(
-            f"{medalhas[n-1] if n<=3 else f'**{n}.**'} {nome_azul(r['user_id'])}  •  👁️ {r['views']:,}  •  ❤️ {r['likes']:,}  •  🎬 {r['videos']} vídeo(s)"
-            for n,r in enumerate(geral,1)
-        )
-    else:
-        geral_texto="Nenhum vídeo aprovado nesta semana."
-
+        geral_texto="\\n".join(f"{medalhas[n-1] if n<=3 else f'**{n}.**'} <@{r['user_id']}> • 👁️ {r['views']:,} • ❤️ {r['likes']:,} • 🎬 {r['videos']} vídeo(s)" for n,r in enumerate(geral,1))
+    else: geral_texto="Nenhum vídeo aprovado nesta semana."
     periodo=f"{semana_inicio.strftime('%d/%m/%Y')} até {(semana_fim-timedelta(seconds=1)).strftime('%d/%m/%Y')}"
     view=discord.ui.LayoutView(timeout=None)
     view.add_item(discord.ui.Container(
-        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\n-# Desempenho dos membros • "+periodo),
+        discord.ui.TextDisplay("# 🏆 RANKING SEMANAL COMEX\\n-# Desempenho dos membros • "+periodo),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 👁️ Mais visualizações\n"+linhas_ranking("views")),
+        discord.ui.TextDisplay("## 👁️ Mais visualizações\\n"+linhas_ranking("views")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## ❤️ Mais curtidas\n"+linhas_ranking("likes")),
+        discord.ui.TextDisplay("## ❤️ Mais curtidas\\n"+linhas_ranking("likes")),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("## 🏆 Ranking geral\n"+geral_texto),
+        discord.ui.TextDisplay("## 🏆 Ranking geral\\n"+geral_texto),
         discord.ui.Separator(),
-        discord.ui.TextDisplay("-# COMExBot • Atualizado automaticamente toda segunda-feira às 00h"),
+        discord.ui.TextDisplay("-# Apenas vídeos aprovados entram na contagem. O ranking é recalculado quando um cadastro é aprovado ou reprovado."),
         accent_colour=0x5865F2
     ))
-    await canal.send(view=view,allowed_mentions=discord.AllowedMentions.none())
+    mensagem=None
+    if existente and existente["message_id"]:
+        try:
+            mensagem=await canal.fetch_message(existente["message_id"])
+            await mensagem.edit(view=view,allowed_mentions=discord.AllowedMentions.none())
+        except discord.NotFound:
+            mensagem=None
+    if mensagem is None:
+        mensagem=await canal.send(view=view,allowed_mentions=discord.AllowedMentions.none())
     with db() as c:
-        c.execute("INSERT OR IGNORE INTO weekly_rankings_sent(week_start,sent_at) VALUES(?,?)",(chave,now()))
-    log.info("Ranking semanal publicado no canal %s referente à semana %s.",RANKING_CHANNEL_ID,chave)
+        c.execute("INSERT INTO weekly_rankings_sent(week_start,sent_at,message_id) VALUES(?,?,?) ON CONFLICT(week_start) DO UPDATE SET sent_at=excluded.sent_at,message_id=excluded.message_id",(chave,now(),mensagem.id))
+    log.info("Ranking semanal atualizado no canal %s referente à semana %s.",RANKING_CHANNEL_ID,chave)
     return True
+
+async def atualizar_ranking_do_registro(rid):
+    try:
+        with db() as c:
+            r=c.execute("SELECT created,guild_id FROM registrations WHERE id=?",(rid,)).fetchone()
+            if not r or r["guild_id"]!=1554264275684565103: return
+            criado=datetime.fromisoformat(r["created"].replace("Z","+00:00")).astimezone(SAO_PAULO)
+            inicio=(criado-timedelta(days=criado.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+            chave=inicio.date().isoformat()
+            publicado=c.execute("SELECT message_id FROM weekly_rankings_sent WHERE week_start=?",(chave,)).fetchone()
+        if publicado and publicado["message_id"]:
+            await publicar_ranking_semanal(forcar=True,semana_inicio_override=inicio)
+    except Exception:
+        log.exception("Falha ao atualizar ranking após revisão do cadastro #%s.",rid)
 
 class Bot(commands.Bot):
     async def setup_hook(self):
@@ -932,6 +942,7 @@ async def aprovar_logs(i,cadastro_id:app_commands.Range[int,1,2147483647],motivo
         await update_registration_notice("video",cadastro_id,"APROVADO",motivo,i.user.id)
         await notify_member(bot,cadastro_id,True,motivo,logs)
         await audit(i.guild,f"✅ {i.user.mention} aprovou cadastro #{cadastro_id}. Motivo: {motivo}")
+        await atualizar_ranking_do_registro(cadastro_id)
 @bot.tree.command(name="reprovar_logs",description="Reprova cadastro com motivo.")
 @logs_staff()
 async def reprovar_logs(i,cadastro_id:app_commands.Range[int,1,2147483647],motivo:app_commands.Range[str,3,500]):
@@ -940,5 +951,6 @@ async def reprovar_logs(i,cadastro_id:app_commands.Range[int,1,2147483647],motiv
         await update_registration_notice("video",cadastro_id,"REPROVADO",motivo,i.user.id)
         await notify_member(bot,cadastro_id,False,motivo,logs)
         await audit(i.guild,f"❌ {i.user.mention} reprovou cadastro #{cadastro_id}: {motivo}")
+        await atualizar_ranking_do_registro(cadastro_id)
 if not TOKEN: raise RuntimeError("Configure DISCORD_TOKEN nas variáveis de ambiente.")
 bot.run(TOKEN)
