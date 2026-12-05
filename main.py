@@ -730,7 +730,7 @@ async def listar_influenciadores(i:discord.Interaction):
             roblox=f"[{discord.utils.escape_markdown(nick)}](https://www.roblox.com/users/{roblox_id}/profile)" if roblox_id!="Não localizado" else discord.utils.escape_markdown(nick)
         else:
             roblox="Não informado nos registros do bot"
-        linhas.append(f"**{discord.utils.escape_markdown(m.display_name)}**\n🆔 ID Discord: `{m.id}`\n🎮 Roblox: {roblox}")
+        linhas.append(f"**{discord.utils.escape_markdown(m.display_name)}** (<@{m.id}>)\n🆔 ID Discord: `{m.id}`\n🎮 Roblox: {roblox}")
     blocos=[]; atual=[]; tamanho=0
     for linha in linhas:
         if atual and tamanho+len(linha)+2>1600:
