@@ -728,10 +728,9 @@ async def listar_influenciadores(i:discord.Interaction):
         if nick:
             roblox_id=ids.get(nick.casefold(),"Não localizado")
             roblox=f"[{discord.utils.escape_markdown(nick)}](https://www.roblox.com/users/{roblox_id}/profile)" if roblox_id!="Não localizado" else discord.utils.escape_markdown(nick)
-            id_text=f"**{roblox_id}**" if roblox_id!="Não localizado" else "**ID não localizado**"
         else:
-            roblox="Não informado nos registros do bot"; id_text="—"
-        linhas.append(f"**{discord.utils.escape_markdown(m.display_name)}** (<@{m.id}>)\n🎮 Roblox: {roblox}\n🆔 ID Roblox: {id_text}")
+            roblox="Não informado nos registros do bot"
+        linhas.append(f"**{discord.utils.escape_markdown(m.display_name)}**\n🆔 ID Discord: `{m.id}`\n🎮 Roblox: {roblox}")
     blocos=[]; atual=[]; tamanho=0
     for linha in linhas:
         if atual and tamanho+len(linha)+2>1600:
@@ -739,7 +738,7 @@ async def listar_influenciadores(i:discord.Interaction):
         atual.append(linha); tamanho+=len(linha)+2
     if atual: blocos.append("\n\n".join(atual))
     for n,bloco in enumerate(blocos,1):
-        view=panel_view(f"⭐ LISTA DE INFLUENCIADORES • {n}/{len(blocos)}",f"**Cargo:** {role.mention}\n**Total:** {len(influencers)} membro(s)\n\n{bloco}\n\n-# Nick Roblox obtido do cadastro mais recente no bot. IDs consultados na plataforma Roblox.",0x9167FF)
+        view=panel_view(f"⭐ LISTA DE INFLUENCIADORES • {n}/{len(blocos)}",f"**Cargo:** {role.mention}\n**Total:** {len(influencers)} membro(s)\n\n{bloco}\n\n-# ID Discord obtido diretamente do servidor. Nick Roblox obtido do cadastro mais recente no bot.",0x9167FF)
         await i.channel.send(view=view,allowed_mentions=discord.AllowedMentions.none())
     await i.followup.send(view=panel_view("✅ LISTA PUBLICADA",f"A lista de **{len(influencers)} influenciador(es)** foi enviada neste canal em {len(blocos)} painel(is).",0x2ECC71),ephemeral=True)
 
