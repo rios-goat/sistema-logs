@@ -1,4 +1,4 @@
-import os, json, hashlib, logging, sqlite3
+import os, json, hashlib, logging, sqlite3, asyncio, urllib.request
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -549,6 +549,7 @@ class Bot(commands.Bot):
             verificar_ranking_semanal.start()
             log.info("Agendador do ranking semanal iniciado.")
 intents=discord.Intents.default()
+intents.members=True
 bot=Bot(command_prefix="!",intents=intents)
 @bot.event
 async def on_ready():
@@ -678,6 +679,70 @@ async def conferir_registros(i:discord.Interaction,usuario_id:str):
     if len(body)>1700: body=body[:1650]+"\n… lista resumida"
     msg=f"**Membro:** <@{alvo_id}>\n**Período:** {inicio:%d/%m} a {(fim-timedelta(days=1)):%d/%m}\n\n## 📁 REGISTROS\n{body}\n\n## 📈 TOTAL APROVADO\n🎬 **{aprovados} vídeo(s)**\n👁️ **{total_views:,} views**\n❤️ **{total_likes:,} curtidas**"
     await i.response.send_message(view=panel_view("📊 CONFERÊNCIA SEMANAL",msg,0x5865F2),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+async def consultar_ids_roblox(nicks):
+    if not nicks: return {}
+    def requisitar():
+        payload=json.dumps({"usernames":nicks,"excludeBannedUsers":False}).encode("utf-8")
+        req=urllib.request.Request("https://users.roblox.com/v1/usernames/users",data=payload,headers={"Content-Type":"application/json","Accept":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=12) as response: return json.loads(response.read().decode("utf-8"))
+    try:
+        dados=await asyncio.to_thread(requisitar)
+        return {x["requestedUsername"].casefold():str(x["id"]) for x in dados.get("data",[]) if x.get("requestedUsername") and x.get("id")}
+    except Exception:
+        log.exception("Não foi possível consultar os IDs Roblox.")
+        return {}
+
+@bot.tree.command(name="listar_influenciadores",description="Publica a lista de membros com o cargo Influencer e seus dados.")
+async def listar_influenciadores(i:discord.Interaction):
+    if i.user.id != LOGS_STAFF_USER_ID:
+        return await i.response.send_message(view=panel_view("🔒 ACESSO RESTRITO","Somente o responsável pelo bot pode publicar esta lista.",0xE74C3C),ephemeral=True)
+    if not i.guild:
+        return await i.response.send_message("Use este comando dentro do servidor.",ephemeral=True)
+    await i.response.defer(thinking=True,ephemeral=True)
+    role=i.guild.get_role(1564380284919480330)
+    if not role:
+        return await i.followup.send(view=panel_view("❌ CARGO NÃO ENCONTRADO","Não encontrei o cargo Influencer com o ID configurado neste servidor.",0xE74C3C),ephemeral=True)
+    try:
+        membros=[m async for m in i.guild.fetch_members(limit=None)]
+    except discord.Forbidden:
+        return await i.followup.send(view=panel_view("⚠️ INTENT NECESSÁRIA","Ative **Server Members Intent** em Discord Developer Portal → Bot → Privileged Gateway Intents e reinicie o bot. O código já solicita essa permissão.",0xE67E22),ephemeral=True)
+    influencers=[m for m in membros if role in m.roles and not m.bot]
+    if not influencers:
+        return await i.followup.send(view=panel_view("📭 NENHUM INFLUENCIADOR","Não encontrei membros humanos com o cargo configurado.",0xE67E22),ephemeral=True)
+    dados=[]
+    with db() as c:
+        for membro in influencers:
+            video=c.execute("SELECT roblox,created FROM registrations WHERE user_id=? AND roblox IS NOT NULL AND roblox!='' ORDER BY created DESC LIMIT 1",(membro.id,)).fetchone()
+            live=c.execute("SELECT roblox,created FROM live_registrations WHERE user_id=? AND roblox IS NOT NULL AND roblox!='' ORDER BY created DESC LIMIT 1",(membro.id,)).fetchone()
+            candidatos=[r for r in (video,live) if r]
+            registro=max(candidatos,key=lambda r:r["created"]) if candidatos else None
+            nick=registro["roblox"].strip() if registro else None
+            dados.append({"member":membro,"roblox":nick})
+    nicks=list(dict.fromkeys(x["roblox"] for x in dados if x["roblox"]))
+    ids={}
+    for inicio in range(0,len(nicks),10):
+        ids.update(await consultar_ids_roblox(nicks[inicio:inicio+10]))
+    linhas=[]
+    for item in dados:
+        m=item["member"]; nick=item["roblox"]
+        if nick:
+            roblox_id=ids.get(nick.casefold(),"Não localizado")
+            roblox=f"[{discord.utils.escape_markdown(nick)}](https://www.roblox.com/users/{roblox_id}/profile)" if roblox_id!="Não localizado" else discord.utils.escape_markdown(nick)
+            id_text=f"**{roblox_id}**" if roblox_id!="Não localizado" else "**ID não localizado**"
+        else:
+            roblox="Não informado nos registros do bot"; id_text="—"
+        linhas.append(f"**{discord.utils.escape_markdown(m.display_name)}** (<@{m.id}>)\n🎮 Roblox: {roblox}\n🆔 ID Roblox: {id_text}")
+    blocos=[]; atual=[]; tamanho=0
+    for linha in linhas:
+        if atual and tamanho+len(linha)+2>1600:
+            blocos.append("\n\n".join(atual)); atual=[]; tamanho=0
+        atual.append(linha); tamanho+=len(linha)+2
+    if atual: blocos.append("\n\n".join(atual))
+    for n,bloco in enumerate(blocos,1):
+        view=panel_view(f"⭐ LISTA DE INFLUENCIADORES • {n}/{len(blocos)}",f"**Cargo:** {role.mention}\n**Total:** {len(influencers)} membro(s)\n\n{bloco}\n\n-# Nick Roblox obtido do cadastro mais recente no bot. IDs consultados na plataforma Roblox.",0x9167FF)
+        await i.channel.send(view=view,allowed_mentions=discord.AllowedMentions.none())
+    await i.followup.send(view=panel_view("✅ LISTA PUBLICADA",f"A lista de **{len(influencers)} influenciador(es)** foi enviada neste canal em {len(blocos)} painel(is).",0x2ECC71),ephemeral=True)
+
 @bot.tree.command(name="listar_registros_legados",description="Lista cadastros antigos ainda não classificados como COMEx.")
 async def listar_registros_legados(i:discord.Interaction):
     if i.user.id != LOGS_STAFF_USER_ID:
